@@ -1,8 +1,7 @@
 // ============================================================================
 // DEVELOPMENT SAMPLE DATA — `npm run db:seed`
-// Creates sample employers, jobs and one demo worker so the marketplace can be
-// tried before employers can post jobs (Phase 4). Everything created here is
-// labelled "[Sample]" and uses phone numbers 70000000xx.
+// Creates sample employers, jobs and demo accounts so the marketplace can be
+// tried locally. Everything created here uses phone numbers 70000000xx.
 // Safety: refuses to run with NODE_ENV=production; skips if already seeded.
 // ============================================================================
 import { config } from '../src/config/env.js';
@@ -17,6 +16,17 @@ if (config.isProduction) {
 }
 
 const SAMPLE_PASSWORD = 'sample1234';
+const DEMO_ADMIN_PHONE = '7000000006';
+
+async function ensureDemoAdmin(db) {
+  const existing = db.prepare('SELECT role FROM users WHERE phone = ?').get(DEMO_ADMIN_PHONE);
+  if (existing) return existing.role === 'admin';
+
+  const passwordHash = await hashPassword(SAMPLE_PASSWORD);
+  db.prepare(`INSERT INTO users (full_name, phone, password_hash, role) VALUES ('Demo Admin', ?, ?, 'admin')`)
+    .run(DEMO_ADMIN_PHONE, passwordHash);
+  return true;
+}
 
 const day = (offset) => {
   const [y, m, d] = todayInIndia().split('-').map(Number);
@@ -53,7 +63,10 @@ try {
   runMigrations(db);
 
   if (db.prepare(`SELECT 1 FROM users WHERE phone = '7000000001'`).get()) {
+    const adminReady = await ensureDemoAdmin(db);
     console.log('Sample data already present — nothing to do.');
+    if (adminReady) console.log(`  Demo admin login:  ${DEMO_ADMIN_PHONE} / ${SAMPLE_PASSWORD}`);
+    else console.log(`  Demo admin not added: ${DEMO_ADMIN_PHONE} is already in use.`);
     process.exit(0);
   }
 
@@ -116,6 +129,9 @@ try {
       `INSERT INTO worker_profiles (user_id, district, locality, skills) VALUES (?, 'dakshina_kannada', 'Kankanady', '["cleaning","hotel_restaurant"]')`,
     ).run(workerId);
 
+    db.prepare(`INSERT INTO users (full_name, phone, password_hash, role) VALUES ('Demo Admin', ?, ?, 'admin')`)
+      .run(DEMO_ADMIN_PHONE, passwordHash);
+
     // --- Samples for the admin panel (reports and reviews arrive in Phase 7) ---
     // An employer waiting for approval.
     const pendingEmployer = Number(
@@ -170,6 +186,7 @@ try {
   console.log(`  Demo worker login: 7000000010 / ${SAMPLE_PASSWORD}`);
   console.log(`  Sample employers:  7000000001–7000000004 / ${SAMPLE_PASSWORD} (approved)`);
   console.log(`                     7000000005 / ${SAMPLE_PASSWORD} (waiting for admin approval)`);
+  console.log(`  Demo admin login:  ${DEMO_ADMIN_PHONE} / ${SAMPLE_PASSWORD}`);
 } finally {
   if (db.open) db.close();
 }

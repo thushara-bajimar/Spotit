@@ -92,7 +92,14 @@ npm run db:seed
 
 This adds 4 approved sample employers and 13 sample jobs, all titled `[Sample] …`. Two of the jobs are
 deliberately hidden from the marketplace: one is pending approval and one is already filled. It also
-adds a demo worker, who logs in with phone `7000000010` and password `sample1234`.
+adds demo worker, employer and admin accounts (all use password `sample1234`):
+
+| Role | Phone | Notes |
+|---|---|---|
+| Worker (employee) | `7000000010` | Demo worker profile and sample activity |
+| Employer | `7000000001`–`7000000004` | Approved sample employers with jobs |
+| Employer | `7000000005` | Waiting for admin approval |
+| Admin | `7000000006` | Demo admin account |
 
 - It only runs outside production.
 - It does nothing if the sample data already exists.
@@ -123,7 +130,7 @@ All commands run from the project root.
 | `npm run start` | Starts the API without file watching |
 | `npm run db:migrate` | Applies pending database migrations |
 | `npm run create-admin` | Creates the first admin from `server/.env` (development only) |
-| `npm run db:seed` | Adds sample employers, jobs and a demo worker (development only) |
+| `npm run db:seed` | Adds sample employers, jobs and demo worker/employer/admin accounts (development only) |
 
 To start over with an empty database, stop the server and delete the `server/data/` folder.
 
