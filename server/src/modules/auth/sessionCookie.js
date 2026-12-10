@@ -7,10 +7,14 @@ const baseOptions = () => ({
   path: '/',
 });
 
-export function setSessionCookie(res, token, expiresAt) {
-  res.cookie(config.session.cookieName, token, { ...baseOptions(), expires: expiresAt });
+export function getSessionCookieName(tabId) {
+  return /^[a-f0-9]{32}$/.test(tabId ?? '') ? `${config.session.cookieName}_${tabId}` : config.session.cookieName;
 }
 
-export function clearSessionCookie(res) {
-  res.clearCookie(config.session.cookieName, baseOptions());
+export function setSessionCookie(res, token, expiresAt, cookieName = config.session.cookieName) {
+  res.cookie(cookieName, token, { ...baseOptions(), expires: expiresAt });
+}
+
+export function clearSessionCookie(res, cookieName = config.session.cookieName) {
+  res.clearCookie(cookieName, baseOptions());
 }

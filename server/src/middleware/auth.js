@@ -1,8 +1,8 @@
 import { config } from '../config/env.js';
 import { HttpError } from '../utils/httpError.js';
 import { readCookie } from '../utils/cookies.js';
-import { deleteUserSessions, findSession, touchSession } from '../modules/auth/session.service.js';
-import { clearSessionCookie } from '../modules/auth/sessionCookie.js';
+import { createSession, deleteUserSessions, findSession, touchSession } from '../modules/auth/session.service.js';
+import { clearSessionCookie, getSessionCookieName, setSessionCookie } from '../modules/auth/sessionCookie.js';
 
 /**
  * Runs on every API request. If the session cookie is valid, sets
@@ -13,22 +13,39 @@ export function createSessionLoader({ db }) {
   return (req, res, next) => {
     req.user = null;
     req.sessionToken = null;
+    const tabId = req.get('X-Spotit-Tab-Id');
+    req.sessionCookieName = getSessionCookieName(tabId);
+    const hasTabScope = req.sessionCookieName !== config.session.cookieName;
+    const legacyToken = hasTabScope ? readCookie(req, config.session.cookieName) : null;
+    req.legacySessionToken = legacyToken;
+    if (hasTabScope) res.setHeader('X-Spotit-Tab-Ready', '1');
 
-    const token = readCookie(req, config.session.cookieName);
+    let token = readCookie(req, req.sessionCookieName);
+    const needsLegacyMigration =
+      hasTabScope && !token && req.get('X-Spotit-Tab-Ready') !== '1' && Boolean(legacyToken);
+    if (needsLegacyMigration) token = legacyToken;
     if (!token) return next();
 
     const session = findSession(db, token);
     if (!session) {
-      clearSessionCookie(res);
+      clearSessionCookie(res, req.sessionCookieName);
       return next();
     }
     if (session.accountStatus !== 'active') {
       deleteUserSessions(db, session.userId);
-      clearSessionCookie(res);
+      clearSessionCookie(res, req.sessionCookieName);
       return next();
     }
 
-    touchSession(db, session.id);
+    if (needsLegacyMigration) {
+      // Give this tab a separate server session before assigning its own cookie.
+      const migrated = createSession(db, session.userId, config.session.ttlDays);
+      token = migrated.token;
+      setSessionCookie(res, token, migrated.expiresAt, req.sessionCookieName);
+    }
+
+    const activeSession = needsLegacyMigration ? findSession(db, token) : session;
+    touchSession(db, activeSession.id);
     req.user = { id: session.userId, role: session.role };
     req.sessionToken = token;
     return next();

@@ -48,6 +48,29 @@ export function AuthProvider({ children }) {
     return () => controller.abort();
   }, [applyUser]);
 
+  // Re-check this tab's own HttpOnly session when it becomes visible.
+  useEffect(() => {
+    let active = true;
+    const syncFromSession = () => {
+      fetchCurrentUser()
+        .then((user) => {
+          if (active) applyUser(user);
+        })
+        .catch(() => {
+          // Keep the current view if the API is temporarily unavailable.
+        });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') syncFromSession();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [applyUser]);
+
   // Save language switches to the signed-in account.
   useEffect(() => {
     const onLanguageChanged = (language) => {

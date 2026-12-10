@@ -208,6 +208,87 @@ describe('login, current user and logout', () => {
     expect(db.prepare('SELECT COUNT(*) FROM sessions').pluck().get()).toBe(1); // only the registration session
   });
 
+  it('keeps another tab signed in when one tab logs out', async () => {
+    const firstTabId = '11111111111111111111111111111111';
+    const secondTabId = '22222222222222222222222222222222';
+    const firstLogin = await request(app)
+      .post('/api/auth/login')
+      .set('X-Spotit-Tab-Id', firstTabId)
+      .send({ phone: worker.phone, password: worker.password });
+    const secondLogin = await request(app)
+      .post('/api/auth/login')
+      .set('X-Spotit-Tab-Id', secondTabId)
+      .send({ phone: worker.phone, password: worker.password });
+    const firstCookie = firstLogin.headers['set-cookie'][0].split(';')[0];
+    const secondCookie = secondLogin.headers['set-cookie'][0].split(';')[0];
+    const sharedCookieHeader = `${firstCookie}; ${secondCookie}`;
+
+    expect(firstCookie).toMatch(/^spotit_session_11111111111111111111111111111111=/);
+    expect(secondCookie).toMatch(/^spotit_session_22222222222222222222222222222222=/);
+    expect(
+      (await request(app)
+        .get('/api/auth/me')
+        .set('X-Spotit-Tab-Id', secondTabId)
+        .set('Cookie', sharedCookieHeader)).body.user.fullName,
+    ).toBe('Ravi Kumar');
+
+    const logout = await request(app)
+      .post('/api/auth/logout')
+      .set('X-Spotit-Tab-Id', firstTabId)
+      .set('Cookie', sharedCookieHeader);
+    expect(logout.status).toBe(204);
+
+    expect(
+      (await request(app)
+        .get('/api/auth/me')
+        .set('X-Spotit-Tab-Id', firstTabId)
+        .set('Cookie', sharedCookieHeader)).body.user,
+    ).toBeNull();
+    expect(
+      (await request(app)
+        .get('/api/auth/me')
+        .set('X-Spotit-Tab-Id', secondTabId)
+        .set('Cookie', sharedCookieHeader)).body.user.fullName,
+    ).toBe('Ravi Kumar');
+  });
+
+  it('migrates an existing shared session into independent tab sessions', async () => {
+    const legacyLogin = await request(app)
+      .post('/api/auth/login')
+      .send({ phone: worker.phone, password: worker.password });
+    const legacyCookie = legacyLogin.headers['set-cookie'][0].split(';')[0];
+    const firstTabId = '33333333333333333333333333333333';
+    const secondTabId = '44444444444444444444444444444444';
+
+    const firstTab = await request(app)
+      .get('/api/auth/me')
+      .set('X-Spotit-Tab-Id', firstTabId)
+      .set('Cookie', legacyCookie);
+    const secondTab = await request(app)
+      .get('/api/auth/me')
+      .set('X-Spotit-Tab-Id', secondTabId)
+      .set('Cookie', legacyCookie);
+    expect(firstTab.body.user.fullName).toBe('Ravi Kumar');
+    expect(secondTab.body.user.fullName).toBe('Ravi Kumar');
+
+    const firstTabCookie = firstTab.headers['set-cookie'][0].split(';')[0];
+    const secondTabCookie = secondTab.headers['set-cookie'][0].split(';')[0];
+    expect(firstTabCookie).toMatch(/^spotit_session_33333333333333333333333333333333=/);
+    expect(secondTabCookie).toMatch(/^spotit_session_44444444444444444444444444444444=/);
+
+    await request(app)
+      .post('/api/auth/logout')
+      .set('X-Spotit-Tab-Id', firstTabId)
+      .set('X-Spotit-Tab-Ready', '1')
+      .set('Cookie', `${legacyCookie}; ${firstTabCookie}`);
+    const remainingTab = await request(app)
+      .get('/api/auth/me')
+      .set('X-Spotit-Tab-Id', secondTabId)
+      .set('X-Spotit-Tab-Ready', '1')
+      .set('Cookie', secondTabCookie);
+    expect(remainingTab.body.user.fullName).toBe('Ravi Kumar');
+  });
+
   it('rotates the session on login', async () => {
     const agent = request.agent(app);
     await agent.post('/api/auth/login').send({ phone: worker.phone, password: worker.password });

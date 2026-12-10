@@ -48,7 +48,7 @@ export function createAuthRouter({ db, rateLimit = true }) {
     if (req.sessionToken) deleteSession(db, req.sessionToken);
     deleteExpiredSessions(db, userId);
     const { token, expiresAt } = createSession(db, userId, config.session.ttlDays);
-    setSessionCookie(res, token, expiresAt);
+    setSessionCookie(res, token, expiresAt, req.sessionCookieName);
   }
 
   router.post('/register/worker', registerLimiter, validateBody(workerRegistrationSchema(db)), async (req, res) => {
@@ -76,7 +76,11 @@ export function createAuthRouter({ db, rateLimit = true }) {
 
   router.post('/logout', (req, res) => {
     if (req.sessionToken) deleteSession(db, req.sessionToken);
-    clearSessionCookie(res);
+    clearSessionCookie(res, req.sessionCookieName);
+    if (req.legacySessionToken && req.legacySessionToken !== req.sessionToken) {
+      deleteSession(db, req.legacySessionToken);
+      if (req.sessionCookieName !== config.session.cookieName) clearSessionCookie(res, config.session.cookieName);
+    }
     res.status(204).end();
   });
 
